@@ -134,3 +134,70 @@
   )
   (and valid (validate-percentage current-percentage))
 )
+
+(define-private (add-to-user-portfolios
+    (user principal)
+    (portfolio-id uint)
+  )
+  (let (
+      (current-portfolios (get-user-portfolios user))
+      (new-portfolios (unwrap! (as-max-len? (append current-portfolios portfolio-id) u20)
+        ERR-USER-STORAGE-FAILED
+      ))
+    )
+    (map-set UserPortfolios user new-portfolios)
+    (ok true)
+  )
+)
+
+(define-private (initialize-portfolio-asset
+    (index uint)
+    (token principal)
+    (percentage uint)
+    (portfolio-id uint)
+  )
+  (if (>= percentage u0) ;; Only check percentage validity since principal is already a valid type
+    (begin
+      (map-set PortfolioAssets {
+        portfolio-id: portfolio-id,
+        token-id: index,
+      } {
+        target-percentage: percentage,
+        current-amount: u0,
+        token-address: token,
+      })
+      (ok true)
+    )
+    ERR-INVALID-TOKEN
+  )
+)
+
+;; PUBLIC INTERFACE FUNCTIONS
+
+(define-public (create-portfolio
+    (initial-tokens (list 10 principal))
+    (percentages (list 10 uint))
+  )
+  (let (
+      (portfolio-id (+ (var-get portfolio-counter) u1))
+      (token-count (len initial-tokens))
+      (percentage-count (len percentages))
+      (token-0 (element-at? initial-tokens u0))
+      (token-1 (element-at? initial-tokens u1))
+      (percentage-0 (element-at? percentages u0))
+      (percentage-1 (element-at? percentages u1))
+    )
+    ;; Validation checks
+    (asserts! (<= token-count MAX-TOKENS-PER-PORTFOLIO) ERR-MAX-TOKENS-EXCEEDED)
+    (asserts! (is-eq token-count percentage-count) ERR-LENGTH-MISMATCH)
+    (asserts! (validate-portfolio-percentages percentages) ERR-INVALID-PERCENTAGE)
+
+    ;; Create portfolio record
+    (map-set Portfolios portfolio-id {
+      owner: tx-sender,
+      created-at: stacks-block-height,
+      last-rebalanced: stacks-block-height,
+      total-value: u0,
+      active: true,
+      token-count: token-count,
+    })
