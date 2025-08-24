@@ -201,3 +201,82 @@
       active: true,
       token-count: token-count,
     })
+
+    ;; Validate required tokens and percentages
+    (asserts! (and (is-some token-0) (is-some token-1)) ERR-INVALID-TOKEN)
+    (asserts! (and (is-some percentage-0) (is-some percentage-1))
+      ERR-INVALID-PERCENTAGE
+    )
+
+    ;; Initialize portfolio asset allocations
+    (try! (initialize-portfolio-asset u0 (unwrap-panic token-0)
+      (unwrap-panic percentage-0) portfolio-id
+    ))
+
+    (try! (initialize-portfolio-asset u1 (unwrap-panic token-1)
+      (unwrap-panic percentage-1) portfolio-id
+    ))
+
+    ;; Update user's portfolio registry
+    (try! (add-to-user-portfolios tx-sender portfolio-id))
+
+    ;; Increment global portfolio counter
+    (var-set portfolio-counter portfolio-id)
+    (ok portfolio-id)
+  )
+)
+
+(define-public (rebalance-portfolio (portfolio-id uint))
+  (let ((portfolio (unwrap! (get-portfolio portfolio-id) ERR-INVALID-PORTFOLIO)))
+    ;; Authorization and state validation
+    (asserts! (is-eq tx-sender (get owner portfolio)) ERR-NOT-AUTHORIZED)
+    (asserts! (get active portfolio) ERR-INVALID-PORTFOLIO)
+
+    ;; Update rebalancing timestamp
+    (map-set Portfolios portfolio-id
+      (merge portfolio { last-rebalanced: stacks-block-height })
+    )
+
+    (ok true)
+  )
+)
+
+(define-public (update-portfolio-allocation
+    (portfolio-id uint)
+    (token-id uint)
+    (new-percentage uint)
+  )
+  (let (
+      (portfolio (unwrap! (get-portfolio portfolio-id) ERR-INVALID-PORTFOLIO))
+      (asset (unwrap! (get-portfolio-asset portfolio-id token-id) ERR-INVALID-TOKEN))
+    )
+    ;; Authorization and validation checks
+    (asserts! (is-eq tx-sender (get owner portfolio)) ERR-NOT-AUTHORIZED)
+    (asserts! (validate-percentage new-percentage) ERR-INVALID-PERCENTAGE)
+    (asserts! (validate-token-id portfolio-id token-id) ERR-INVALID-TOKEN-ID)
+
+    ;; Update asset allocation
+    (map-set PortfolioAssets {
+      portfolio-id: portfolio-id,
+      token-id: token-id,
+    }
+      (merge asset { target-percentage: new-percentage })
+    )
+
+    (ok true)
+  )
+)
+
+;; ADMINISTRATIVE FUNCTIONS
+
+(define-public (initialize (new-owner principal))
+  (begin
+    ;; Administrative authorization check
+    (asserts! (is-eq tx-sender (var-get protocol-owner)) ERR-NOT-AUTHORIZED)
+    (asserts! (not (is-eq new-owner tx-sender)) ERR-NOT-AUTHORIZED) ;; Prevent self-assignment
+
+    ;; Transfer protocol ownership
+    (var-set protocol-owner new-owner)
+    (ok true)
+  )
+)
